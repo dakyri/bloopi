@@ -26,6 +26,10 @@ namespace oscapi {
 }
 #endif
 
+#ifdef HAS_WIRING_PI
+class BlooGPIO;
+#endif
+
 class BloopiHub
 {
 public:
@@ -48,6 +52,9 @@ private:
 	std::shared_ptr<WSApiHandler> wsapiHandler;
 	std::unique_ptr<WSServer> wsServer;
 	std::unique_ptr<WSApiWorker> wsapiWorker;
+#endif
+#ifdef HAS_WIRING_PI
+	std::unique_ptr<BlooGPIO> gpioWorker;
 #endif
 	std::unique_ptr<MidiWorker> midiWorker;
 

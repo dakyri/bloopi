@@ -1,6 +1,7 @@
 #include "bloo_gpio.h"
 #include "mw_midi.h"
 
+#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 #include <PCF8574mw.h>
@@ -12,7 +13,11 @@
 #endif
 
 using midi = mw_midi::cmd;
+using json = nlohmann::json;
+using spdlog::info;
 using spdlog::error;
+using spdlog::debug;
+using spdlog::warn;
 
 #ifndef HAS_WIRING_PI
 
@@ -23,6 +28,7 @@ int millis() {
 }
 #endif
 
+#ifdef HAS_STATUS_LAMP
 /*!
  * wraps an common anode rgb led on the given bit of an 8574
  */
@@ -59,6 +65,7 @@ protected:
 	const uint8_t baseColor;
 	unsigned long unblink_ms;
 };
+#endif
 
 constexpr uint8_t buttonStateI2CAdr = 0x38;
 constexpr uint8_t adcEnableI2CAdr = 0x39;
@@ -72,39 +79,16 @@ PCF8574<Pi2c> buttonStates(buttonStateI2CAdr);
 PCF8574<Pi2c> adcEnable(adcEnableI2CAdr);
 PCF8591<Pi2c> adc(adcI2CAdr);
 
+#ifdef HAS_STATUS_LAMP
 Lamp8574 statusLamp(adcEnable, 4);
-
-
-/*
-
-#define LATCH(X) ((config::mode_t)(X|mod::latch))
-
-struct button buttons[] = {
-	{{ 0, mod::ctrl, 32, 127,		mod::latch, 0, 0}},
-	{{ 0, mod::note, 33, 80,			mod::latch, 0, 0}},
-	{{ 0, LATCH(mod::ctrl), 34, 80,	mod::ctrl, 34, 120}},
-	{{ 0, mod::prog, 35, 33,			mod::latch, 0, 0}},
-	{{ 0, mod::ctrl, 36, 120,		mod::latch, 0, 0}},
-	{{ 0, mod::note, 37, 80,			LATCH(mod::keypress), 37, 100}},
-	{{ 0, mod::start, 38, 120,		mod::latch, 0, 0}},
-	{{ 0, mod::nieko, 39, 120,		mod::latch, 0, 0}},
-};
-constexpr uint8_t nButtons = sizeof(buttons)/sizeof(button);
-using btst8 = button::state_t;
-struct pedal pedals[] = {
-	{{ 0, mod::ctrl, 0, 127, 85,	0, 1, mod::ctrl, 0, 127,
-									{12, 0, 0, 0, 0, 0, 0, 0} }},
-	{{ 0, mod::ctrl, 0, 127, 86, 	mod::all_btn,	mod::btn_chn, mod::ctrl, 0, 127,
-									{86, 86, 86, 86, 86, 86, 86, 86} }},
-	{{ 0, mod::keypress, 0, 127, 0, mod::all_btn,	mod::btn_chn, mod::bend, 0, 127,
-									{mod::nc, 0, mod::nc, mod::nc, mod::nc, 0, mod::nc, mod::nc} }}
-};
-constexpr uint8_t nPedals = sizeof(pedals)/sizeof(pedal);
-*/
+#endif
 
 
 /*!
  * our main hardware handler. responsible for various things on the I2C bus, and the UART.
+ *	- 'inQ' is added to by our soft midi inputs (jack and maybe OSC)
+ *	- 'midiOutQ' is built up here and will be sent to soft midi outputs by appropriate workers
+ *
  *	- foot buttons
  *	- expression pedals
  *	- hardware MIDI
@@ -116,6 +100,32 @@ constexpr uint8_t nPedals = sizeof(pedals)/sizeof(pedal);
 BlooGPIO::BlooGPIO(msg::q_t& _inQ, msg::q_t& _midiOutQ)
 	: inQ(_inQ), midiOutQ(_midiOutQ), isRunning(false)
 {
+	pedals = {};
+	buttons = {};
+/*
+{
+	{{ 0, mod::ctrl, 0, 127, 85,	0, 1, mod::ctrl, 0, 127,
+									{12, 0, 0, 0, 0, 0, 0, 0} }},
+	{{ 0, mod::ctrl, 0, 127, 86, 	mod::all_btn,	mod::btn_chn, mod::ctrl, 0, 127,
+									{86, 86, 86, 86, 86, 86, 86, 86} }},
+	{{ 0, mod::keypress, 0, 127, 0, mod::all_btn,	mod::btn_chn, mod::bend, 0, 127,
+									{mod::nc, 0, mod::nc, mod::nc, mod::nc, 0, mod::nc, mod::nc} }}
+};
+*/
+/*
+#define LATCH(X) ((config::mode_t)(X|mod::latch))
+
+{
+	{{ 0, mod::ctrl, 32, 127,		mod::latch, 0, 0}},
+	{{ 0, mod::note, 33, 80,			mod::latch, 0, 0}},
+	{{ 0, LATCH(mod::ctrl), 34, 80,	mod::ctrl, 34, 120}},
+	{{ 0, mod::prog, 35, 33,			mod::latch, 0, 0}},
+	{{ 0, mod::ctrl, 36, 120,		mod::latch, 0, 0}},
+	{{ 0, mod::note, 37, 80,			LATCH(mod::keypress), 37, 100}},
+	{{ 0, mod::start, 38, 120,		mod::latch, 0, 0}},
+	{{ 0, mod::nieko, 39, 120,		mod::latch, 0, 0}},
+}
+*/
 }
 
 bool BlooGPIO::start() {
@@ -170,7 +180,9 @@ void BlooGPIO::stop()
 	if (cmd) {
 		midiOutQ.push(std::make_shared<msg::MidiMsg>(uint8_t(cmd | chan), v1, v2)); // send it also to the viirtual ports
 		sendUARTMidi(cmd|chan, v1, v2); // send that to an actual midi device
+#ifdef HAS_STATUS_LAMP
 		statusLamp.setColor(Lamp8574::red, 100);
+#endif
 	}
 };
 
@@ -183,7 +195,7 @@ void BlooGPIO::sendButtonOffMidi(uint8_t typ, uint8_t chan, uint8_t v1) {
 			break;
 		case mod::bend:
 			cmd = midi::bend | chan;
-			v1 = 0x20;
+			v1 = 0x20; // iirc this is for centering. TODO: check.
 			break;
 		case mod::note:
 			cmd = midi::noteOff | chan;
@@ -198,7 +210,9 @@ void BlooGPIO::sendButtonOffMidi(uint8_t typ, uint8_t chan, uint8_t v1) {
 	if (cmd) {
 		midiOutQ.push(std::make_shared<msg::MidiMsg>(uint8_t(cmd | chan), v1, v2)); // send it also to the viirtual ports
 		sendUARTMidi(cmd|chan, v1, v2); // send that to an actual midi device
+#ifdef HAS_STATUS_LAMP
 		statusLamp.setColor(Lamp8574::red, 100);
+#endif
 	}
 }
 
@@ -225,7 +239,9 @@ void BlooGPIO::checkPanelButton(const uint8_t which, const bool pressed) {
 					b.state |= (btst8::latched|btst8::latching);
 				}
 				sendButtonOnMidi(btype, b.channel, b.val1, b.val2);
-				//lamps.setLamp(which, (b.state & btst8::latched)? lmpBtLatchCol: lmpBtDownCol);
+#ifdef HAS_BUTTON_LAMPS
+				lamps.setLamp(which, (b.state & btst8::latched)? lmpBtLatchCol: lmpBtDownCol);
+#endif
 			} else if (!(b.state & btst8::longPressed) && b.pressedTime_ms + longPressTime_ms < theTime) {
 				b.state |= btst8::longPressed;
 				const auto btype = b.long_mode & mod::type;
@@ -237,7 +253,9 @@ void BlooGPIO::checkPanelButton(const uint8_t which, const bool pressed) {
 					b.active_val1 = b.long_val1;
 				}
 				sendButtonOnMidi(btype, b.channel, b.long_val1, b.long_val2);
-				//lamps.setLamp(which, (b.state & btst8::latched)? lmpBtLatchCol: lmpBtDownCol);
+#ifdef HAS_BUTTON_LAMPS
+				lamps.setLamp(which, (b.state & btst8::latched)? lmpBtLatchCol: lmpBtDownCol);
+#endif
 			}
 		} else {
 			if (b.state & btst8::pressed) {
@@ -250,7 +268,9 @@ void BlooGPIO::checkPanelButton(const uint8_t which, const bool pressed) {
 				const auto btype = b.active_type & mod::type;
 
 				sendButtonOffMidi(btype, b.channel, b.val1);
-				//lamps.setLamp(which, b.state & btst8::latched? lmpBtLatchCol: lmpBtOpenCol);
+#ifdef HAS_BUTTON_LAMPS
+				lamps.setLamp(which, b.state & btst8::latched? lmpBtLatchCol: lmpBtOpenCol);
+#endif
 			}
 		}
 	}
@@ -332,13 +352,12 @@ void BlooGPIO::checkPedal(const uint8_t which, const uint8_t cv) {
 					break;
 			}
 			if (cmd) {
-#ifdef ENABLE_SPI
-				spiMidiOut.addToBuf((cmd|chan), ctrlVal1, ctrlVal2);
-#endif
-				//midiA.send(static_cast<midi::MidiType>(cmd), ctrlVal1, ctrlVal2, chan); // send that to an actual midi device
+				sendButtonOnMidi(cmd, chan, ctrlVal1, ctrlVal2);
+#ifdef HAS_STATUS_LAMP
 				if (potChangeT_ms > 200) {
 					statusLamp.setColor(Lamp8574::red, 50);
 				}
+#endif
 			}
 		}
 	}
@@ -356,8 +375,9 @@ void BlooGPIO::hwRunner()
 #endif
 	while (isRunning) {
 		// check our stat lamp. Maybe it's blink is off and it will be reset to the default color
+#ifdef HAS_STATUS_LAMP
 		statusLamp.checkBlink();
-
+#endif
 		/*
 		if (do_close) {
 			sendButtonOffMidi(close_mode, close_chan, close_val1);
@@ -390,7 +410,9 @@ void BlooGPIO::hwRunner()
 				case midi::stop:
 				case midi::cont:
 					midiOutQ.push(std::make_shared<msg::MidiMsg>(cmd, v1, v2)); // send it also to the viirtual ports
+#ifdef HAS_STATUS_LAMP
 					statusLamp.setColor(Lamp8574::blue, 50);
+#endif
 					break;
 
 				case midi::clock:
@@ -475,12 +497,16 @@ void BlooGPIO::hwRunner()
 					if (msg->type == msg::typ::midi) {
 						const auto &mmsg = std::reinterpret_pointer_cast<msg::MidiMsg>(msg)->midi;
 						sendUARTMidi(mmsg.cmd, mmsg.val1, mmsg.val2);
+#ifdef HAS_STATUS_LAMP
 						statusLamp.setColor(Lamp8574::red, 50);
+#endif
 					} else if (msg->type == msg::typ::midi_list) {
 						const auto &mlmsg = std::reinterpret_pointer_cast<msg::MidiListMsg>(msg)->midi;
 						for (const auto &m: mlmsg) {
 							sendUARTMidi(m.cmd, m.val1, m.val2);
+#ifdef HAS_STATUS_LAMP
 							statusLamp.setColor(Lamp8574::red, 50);
+#endif
 						}
 					}
 				} catch (const std::exception& e) {

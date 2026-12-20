@@ -10,6 +10,9 @@
 #include "wsapi_worker.h"
 #include "ws_server.h"
 #endif
+#ifdef HAS_WIRING_PI
+#include "bloo_gpio.h"
+#endif
 #include "spdlog/spdlog.h"
 
 using spdlog::info;
@@ -43,6 +46,9 @@ BloopiHub::BloopiHub(std::string dst_osc_adr, uint16_t dst_osc_prt, uint16_t rcv
 	wsapiHandler = std::make_shared<WSApiHandler>(spiInQ, oscInQ, cmdQ, wsapi::results_t()); // TODO: really not sure what to do with these results
 	wsServer = std::make_unique<WSServer>(ioService, ws_endpoint, wsapiHandler);
 	wsapiWorker = std::make_unique<WSApiWorker>(cmdQ, wsapi::results_t());
+#endif
+#ifdef HAS_WIRING_PI
+	gpioWorker = std::make_unique<BlooGPIO>(gpioInQ, midiOutQ);
 #endif
 	midiWorker = std::make_unique<MidiWorker>(gpioInQ, oscInQ, midiOutQ);
 }
