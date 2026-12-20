@@ -83,6 +83,7 @@ PCF8591<Pi2c> adc(adcI2CAdr);
 Lamp8574 statusLamp(adcEnable, 4);
 #endif
 
+#define LATCH(X) ((config::mode_t)(X|mod::latch))
 
 /*!
  * our main hardware handler. responsible for various things on the I2C bus, and the UART.
@@ -101,7 +102,12 @@ BlooGPIO::BlooGPIO(msg::q_t& _inQ, msg::q_t& _midiOutQ)
 	: inQ(_inQ), midiOutQ(_midiOutQ), isRunning(false)
 {
 	pedals = {};
-	buttons = {};
+	buttons = {
+		{{0,	mod::ctrl, 32, 127,		mod::latch, 0, 0}},
+		{{0,	mod::note, 33, 80,		mod::latch, 0, 0}},
+		{{0,	mod::prog, 35, 33,		mod::latch, 0, 0}},
+		{{0,	mod::note, 37, 80,		LATCH(mod::keypress), 37, 100}}
+	};
 /*
 {
 	{{ 0, mod::ctrl, 0, 127, 85,	0, 1, mod::ctrl, 0, 127,
