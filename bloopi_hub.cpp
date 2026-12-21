@@ -73,6 +73,10 @@ void BloopiHub::run()
 #ifdef HAS_WS
 	wsServer->start();
 #endif
+#ifdef HAS_WIRING_PI
+	gpioWorker->start();
+#endif
+	midiWorker->run();
 	info("Bloopi::run(): Servers started and worker running ;)");
 #if defined(HAS_OSC) || defined(HAS_WS)
 #ifdef SINGLE_THREADED_IO
@@ -92,6 +96,10 @@ void BloopiHub::run()
 	oscWorker->stop();
 #endif
 #endif
+#ifdef HAS_WIRING_PI
+	gpioWorker->stop();
+#endif
+	midiWorker->stop();
 	info("Bloopi::run() shut down successfully. :)");
 }
 
@@ -107,4 +115,16 @@ void BloopiHub::stop()
 #ifdef HAS_OSC
 	oscWorker->stop();
 #endif
+}
+
+#ifdef HAS_WIRING_PI
+std::vector<int> BloopiHub::scanGpio()
+{
+    return gpioWorker->scan();
+}
+#endif
+
+std::pair<std::vector<std::string>, std::vector<std::string>> BloopiHub::scanMidi()
+{
+    return midiWorker->scan();
 }

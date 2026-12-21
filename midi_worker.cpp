@@ -34,8 +34,6 @@ MidiWorker::MidiWorker(msg::q_t &_hwInQ, msg::q_t &_oscInQ, msg::q_t &_midiOutQ)
 	} catch ( RtMidiError &e ) {
 		error(e.getMessage());
 	}
-	scanPorts();
-	openPorts();
 }
 
 MidiWorker::~MidiWorker()
@@ -61,21 +59,21 @@ void MidiWorker::scanPorts()
 				error.printMessage();
 				break;
 			}
-			info(">> Input Port #{}: {}", i+1 , portName);
+			debug(">> Input Port #{}: {}", i+1 , portName);
 		}
  	}
 	if (midiOut) {
-		uint32_t nOutPorts = midiIn->getPortCount();
+		uint32_t nOutPorts = midiOut->getPortCount();
 		std::string portName;
 		for (uint32_t i=0; i<nOutPorts; i++) {
 			try {
-				portName = midiIn->getPortName(i);
+				portName = midiOut->getPortName(i);
 				midiOutPorts.push_back(portName);
 			} catch (const RtMidiError &error ) {
 				error.printMessage();
 				break;
 			}
-			info(">> Output Port #{}: {}", i+1 , portName);
+			debug(">> Output Port #{}: {}", i+1 , portName);
 		}
 	}
 }
@@ -135,6 +133,8 @@ bool MidiWorker::hasVirtualPorts()
 void MidiWorker::run()
 {
 	if (!isRunning.exchange(true)) {
+		scanPorts();
+		openPorts();
 		debug("MidiWorker::run() launching main thread");
 		myThread = std::thread([this]() { runner(); });
 	}
@@ -151,6 +151,12 @@ void MidiWorker::stop()
 		midiOutQ.enable(false);
 		if (myThread.joinable()) myThread.join();
 	}
+}
+
+std::pair<std::vector<std::string>, std::vector<std::string>> MidiWorker::scan()
+{
+	scanPorts();
+    return { midiInPorts, midiOutPorts };
 }
 
 /*!

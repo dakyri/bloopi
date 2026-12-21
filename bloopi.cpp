@@ -90,6 +90,10 @@ int main(int argc, char** argv)
 	}*/
 
 #else
+	bool scanMidi = false;
+#ifdef HAS_WIRING_PI
+	bool scanGpio = false;
+#endif
 	namespace options = boost::program_options;
 	options::options_description opts{"Bloopi interface server options"};
 	// clang-format off
@@ -101,6 +105,8 @@ int main(int argc, char** argv)
 		("ws_port,r",		options::value<uint16_t>()->default_value(8080),			"set ws listening port")
 		("threads,t",		options::value<uint16_t>()->default_value(1), 				"set io thread count (0 uses the default hardware concurrency)")
 		("log-level,l",		options::value<uint16_t>()->default_value(4),				"set log level from 0 (off) to 4 (debug) and 5 (ridiculous)")
+		("scan-midi,m",		options::bool_switch(&scanMidi),				"scan available midi devices")
+		("scan-gpio,g",		options::bool_switch(&scanGpio),				"scan available gpio devices")
 		;
 	// clang-format on
 	options::variables_map vars;
@@ -119,11 +125,37 @@ int main(int argc, char** argv)
 	auto threadCount = vars["threads"].as<uint16_t>();
 	if (threadCount == 0) threadCount = std::thread::hardware_concurrency();
 	auto logLevel = vars["log-level"].as<uint16_t>();
-	setLogLevel(logLevel);
-
-	info("starting bloopi hub {}", std::string("a string"));
 
 	BloopiHub bloopi(oscDstAddr, oscDstPort, oscRcvPort, wsPort, threadCount);
+
+	if (scanMidi || scanGpio) {
+		setLogLevel(3);
+		if (scanMidi) {
+			info("Scanning MIDI ports");
+			const auto [ins, outs] = bloopi.scanMidi();
+			if (ins.size() > 0) {
+				int i = 0;
+				for (const auto s: ins) {
+					info("midi input {} {}", ++i, s);
+				}
+			} else {
+				info("no midi inputs");
+			}
+			if (outs.size() > 0) {
+				int i = 0;
+				for (const auto s: outs) {
+					info("midi output {} {}", ++i, s);
+				}
+			} else {
+				info("no midi outputs");
+			}
+		}
+		return 0;
+	}
+
+	setLogLevel(logLevel);
+	info("starting bloopi hub {}", std::string("a string"));
+
 	bloopi.run();
 #endif
 	return 0;

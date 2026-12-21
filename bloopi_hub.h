@@ -38,6 +38,11 @@ public:
 
 	void run();
 	void stop();
+#ifdef HAS_WIRING_PI
+	std::vector<int> scanGpio();
+#endif
+	std::pair<std::vector<std::string>, std::vector<std::string>> scanMidi();
+
 
 private:
 #if defined(HAS_OSC) || defined(HAS_WS)

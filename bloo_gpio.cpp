@@ -101,37 +101,27 @@ Lamp8574 statusLamp(adcEnable, 4);
 BlooGPIO::BlooGPIO(msg::q_t& _inQ, msg::q_t& _midiOutQ)
 	: inQ(_inQ), midiOutQ(_midiOutQ), isRunning(false)
 {
-	pedals = {};
-	buttons = {
-		{{0,	mod::ctrl, 32, 127,		mod::latch, 0, 0}},
-		{{0,	mod::note, 33, 80,		mod::latch, 0, 0}},
-		{{0,	mod::prog, 35, 33,		mod::latch, 0, 0}},
-		{{0,	mod::note, 37, 80,		LATCH(mod::keypress), 37, 100}}
+	pedals = {
+		{ 0, mod::ctrl, 0, 127, 85,	 		0,				1,			  mod::ctrl, 0, 127,
+								 	{12, 0, 0, 0} },
+		{ 0, mod::ctrl, 0, 127, 86, 		mod::all_btn,	mod::btn_chn, mod::ctrl, 0, 127,
+									{86, 86, 86, 86} },
+		{ 0, mod::ctrl, 0, 127, 87, 		mod::all_btn,	mod::btn_chn, mod::ctrl, 0, 127,
+									{87, 87, 87, 87} },
+		{ 0, mod::keypress, 0, 127, 0,		mod::all_btn,	mod::btn_chn, mod::bend, 0, 127,
+									{mod::nc, 0, mod::nc, mod::nc} }
 	};
-/*
-{
-	{{ 0, mod::ctrl, 0, 127, 85,	0, 1, mod::ctrl, 0, 127,
-									{12, 0, 0, 0, 0, 0, 0, 0} }},
-	{{ 0, mod::ctrl, 0, 127, 86, 	mod::all_btn,	mod::btn_chn, mod::ctrl, 0, 127,
-									{86, 86, 86, 86, 86, 86, 86, 86} }},
-	{{ 0, mod::keypress, 0, 127, 0, mod::all_btn,	mod::btn_chn, mod::bend, 0, 127,
-									{mod::nc, 0, mod::nc, mod::nc, mod::nc, 0, mod::nc, mod::nc} }}
-};
-*/
-/*
-#define LATCH(X) ((config::mode_t)(X|mod::latch))
-
-{
-	{{ 0, mod::ctrl, 32, 127,		mod::latch, 0, 0}},
-	{{ 0, mod::note, 33, 80,			mod::latch, 0, 0}},
-	{{ 0, LATCH(mod::ctrl), 34, 80,	mod::ctrl, 34, 120}},
-	{{ 0, mod::prog, 35, 33,			mod::latch, 0, 0}},
-	{{ 0, mod::ctrl, 36, 120,		mod::latch, 0, 0}},
-	{{ 0, mod::note, 37, 80,			LATCH(mod::keypress), 37, 100}},
-	{{ 0, mod::start, 38, 120,		mod::latch, 0, 0}},
-	{{ 0, mod::nieko, 39, 120,		mod::latch, 0, 0}},
+	buttons = {
+		{0,	mod::ctrl, 32, 127,		mod::latch, 0, 0},
+		{0,	mod::note, 33, 80,		mod::latch, 0, 0},
+		{0,	mod::prog, 35, 33,		mod::latch, 0, 0},
+		{0,	mod::note, 37, 80,		LATCH(mod::keypress), 37, 100}
+	};
 }
-*/
+
+BlooGPIO::~BlooGPIO()
+{
+	stop();
 }
 
 bool BlooGPIO::start() {
@@ -153,6 +143,11 @@ void BlooGPIO::stop()
 			hwThread.join();
 		}
 	}
+}
+
+std::vector<int> BlooGPIO::scan()
+{
+    return std::vector<int>();
 }
 
  void BlooGPIO::sendButtonOnMidi(uint8_t typ, uint8_t chan, uint8_t v1, uint8_t v2) {
@@ -286,21 +281,21 @@ void BlooGPIO::checkPanelButton(const uint8_t which, const bool pressed) {
 /*!
  *
  */
-uint8_t BlooGPIO::checkShiftButton(uint8_t shift_btn, uint8_t alt_chan, uint8_t &chan, uint8_t alt_ctrl[], uint8_t &ctrlVal1) {
-	if (shift_btn == mod::no_shft) {
+uint8_t BlooGPIO::checkShiftButton(hw_if::pedal &ped, uint8_t &chan, uint8_t &ctrlVal1) {
+	if (ped.shift_btn == mod::no_shft) {
 		return mod::no_shft;
 	}
-	if (shift_btn != mod::all_btn) {
-		if (shift_btn < buttons.size() && buttons[shift_btn].active()) {
-			ctrlVal1 = alt_ctrl[0];
-			chan = alt_chan;
-			return shift_btn;
+	if (ped.shift_btn != mod::all_btn) {
+		if (ped.shift_btn < buttons.size() && buttons[ped.shift_btn].active()) {
+			ctrlVal1 = ped.alt_ctrl[0];
+			chan = ped.alt_chan;
+			return ped.shift_btn;
 		}
 	}
 	for (uint8_t i=0; i<buttons.size(); i++) {
-		if (alt_ctrl[i] != mod::nc && buttons[i].active()) {
-			ctrlVal1 = alt_ctrl[i];
-			chan = (alt_chan == mod::btn_chn? alt_chan: buttons[i].channel);
+		if (ped.alt_ctrl[i] != mod::nc && buttons[i].active()) {
+			ctrlVal1 = ped.alt_ctrl[i];
+			chan = (ped.alt_chan == mod::btn_chn? ped.alt_chan: buttons[i].channel);
 			return i;
 		}
 	}
@@ -330,7 +325,7 @@ void BlooGPIO::checkPedal(const uint8_t which, const uint8_t cv) {
 			uint8_t chan = ped.chan;
 			float factor = ped.factor;
 			
-			if (checkShiftButton(ped.shift_btn, ped.alt_chan, chan, ped.alt_ctrl, ctrlVal1) != mod::no_shft) {
+			if (checkShiftButton(ped, chan, ctrlVal1) != mod::no_shft) {
 				mode = ped.alt_mode;
 				factor = ped.alt_factor;
 			}

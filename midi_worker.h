@@ -21,6 +21,7 @@ public:
 
 	void run();
 	void stop();
+	std::pair<std::vector<std::string>, std::vector<std::string>> scan();
 
 	void scanPorts();
 	void openPorts();

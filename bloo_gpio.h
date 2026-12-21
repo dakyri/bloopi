@@ -25,33 +25,33 @@ struct button {
 		latching = 0x40 // latch state = latched|latching when first engaged, so the next button up will keep the latch
 	};
 
-	button(config::button cfg)
-		: lastBounceTime_ms(0), mode(cfg.mode), val1(cfg.val1), val2(cfg.val2),
-		long_mode(cfg.long_mode), long_val1(cfg.long_val1), long_val2(cfg.long_val2),
-		channel(cfg.chan), state(state_t::open), lastPressState(false) {}
+	button(uint8_t _channel, uint8_t _mode, uint8_t _val1, uint8_t _val2,
+		   uint8_t _long_mode, uint8_t _long_val1, uint8_t _long_val2)
+		: lastBounceTime_ms(0), mode(_mode), val1(_val1), val2(_val2),
+		long_mode(_long_mode), long_val1(_long_val1), long_val2(_long_val2),
+		channel(_channel), state(state_t::open), lastPressState(false) {}
 
 	/*!
 	 * might be called from an ISR
 	 */
-	void set(config::button &cfg, bool and_close) {
+	void set(uint8_t _channel, uint8_t _mode, uint8_t _val1, uint8_t _val2,
+			 uint8_t _long_mode, uint8_t _long_val1, uint8_t _long_val2, bool and_close) {
 		if (and_close) {
 		// if we have a button down that has a button up mode attached we need to set up an immediate button off
 		// in the event we change button config at a shitty time
-		/* 
-			close_mode = mode;
-			close_chan = channel;
-			close_val1 = val1;
+			close_mode = _mode;
+			close_chan = _channel;
+			close_val1 = _val1;
 			do_close = true;
-		*/
 		}
 		lastBounceTime_ms = 0;
-		mode = cfg.mode;
-		val1 = cfg.val1;
-		val2 = cfg.val2;
-		long_mode = cfg.long_mode;
-		long_val1 = cfg.long_val1;
-		long_val2 = cfg.long_val2;
-		channel = cfg.chan;
+		mode = _mode;
+		val1 = _val1;
+		val2 = _val2;
+		long_mode = _long_mode;
+		long_val1 = _long_val1;
+		long_val2 = _long_val2;
+		channel = _channel;
 		state = state_t::open;
 		lastPressState = false;		
 	}
@@ -76,6 +76,10 @@ struct button {
 	uint8_t active_val1;
 	uint8_t state;
 	bool lastPressState;
+	bool do_close = false;
+	uint8_t close_mode = 0;
+	uint8_t close_chan = 0;
+	uint8_t close_val1 = 0;
 };
 
 /*!
@@ -85,6 +89,17 @@ struct button {
  * and spread across two bytes
  */
 struct pedal {
+	pedal(uint8_t _chan, uint8_t _mode, uint8_t _min_val, uint8_t _max_val, uint8_t _which,
+		  uint8_t _shift_button, uint8_t _alt_chan, uint8_t _alt_mode, uint8_t _alt_min_val, uint8_t _alt_max_val,
+		  std::vector<uint8_t> _alt_which)
+		: chan(_chan), mode(_mode), minVal(_min_val), maxVal(_max_val)
+		, shift_btn(_shift_button), alt_chan(_alt_chan), alt_mode(_alt_mode)
+		, alt_minVal(_alt_min_val), alt_maxVal(_alt_max_val)
+		, lastChangeTime_ms(0), lastCV(255), lastCV2(255), alt_factor(1) {
+			for (auto i=0; i<config::nButtons; ++i) {
+				alt_ctrl[i] = (i<_alt_which.size()? _alt_which[i]: _alt_which.size() > 0? _alt_which[0]: 0);
+			}
+	}
 	pedal(config::pedal cfg) {
 		set(cfg);
 	}
@@ -145,6 +160,7 @@ public:
 
 	bool start();
 	void stop();
+	std::vector<int> scan();
 
 	using btst8 = hw_if::button::state_t;
 	using mod = config::mode_t;
@@ -169,6 +185,6 @@ protected:
 	void sendButtonOnMidi(uint8_t typ, uint8_t chan, uint8_t v1, uint8_t v2);
 	void sendButtonOffMidi(uint8_t typ, uint8_t chan, uint8_t v1);
 	void checkPanelButton(const uint8_t which, const bool pressed);
-	uint8_t checkShiftButton(uint8_t shift_btn, uint8_t alt_chan, uint8_t &chan, uint8_t alt_ctrl[], uint8_t &ctrlVal1);
+	uint8_t checkShiftButton(hw_if::pedal &ped, uint8_t &chan, uint8_t &ctrlVal1);
 	void checkPedal(const uint8_t which, const uint8_t cv);
 };
